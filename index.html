@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>反応速度デュエル</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center p-4" id="mainBody">
+
+<h1 class="text-3xl font-black text-yellow-300 mb-1">反応速度デュエル</h1>
+<p class="text-gray-400 text-sm mb-6">P1: <kbd class="bg-gray-700 px-2 py-0.5 rounded">Q</kbd> キー &nbsp;|&nbsp; P2: <kbd class="bg-gray-700 px-2 py-0.5 rounded">P</kbd> キー</p>
+
+<!-- Signal area -->
+<div id="signalBox" class="w-full max-w-lg h-48 rounded-2xl flex items-center justify-center text-5xl font-black transition-colors duration-100 select-none mb-6 cursor-default"
+  style="background:#1f2937;" role="status" aria-live="assertive" aria-label="シグナルエリア">
+  <span id="signalText" class="text-gray-600">待機中</span>
+</div>
+
+<!-- Player zones -->
+<div class="flex gap-6 w-full max-w-lg mb-6">
+  <div class="flex-1 bg-blue-900 rounded-xl p-4 text-center">
+    <div class="text-sm text-blue-300 font-semibold mb-1">Player 1</div>
+    <div class="text-xs text-gray-400 mb-2">Q キー</div>
+    <div id="p1Score" class="text-3xl font-black text-blue-300">0</div>
+    <div id="p1Status" class="text-xs text-gray-400 mt-1">-</div>
+  </div>
+  <div class="flex-1 bg-red-900 rounded-xl p-4 text-center">
+    <div class="text-sm text-red-300 font-semibold mb-1">Player 2</div>
+    <div class="text-xs text-gray-400 mb-2">P キー</div>
+    <div id="p2Score" class="text-3xl font-black text-red-300">0</div>
+    <div id="p2Status" class="text-xs text-gray-400 mt-1">-</div>
+  </div>
+</div>
+
+<!-- Round results -->
+<div class="w-full max-w-lg bg-gray-800 rounded-xl p-4 mb-5">
+  <div class="flex justify-between items-center mb-2">
+    <h2 class="text-sm font-semibold text-gray-300">ラウンド結果</h2>
+    <span id="roundLabel" class="text-xs text-gray-400">ラウンド 0/5</span>
+  </div>
+  <div id="roundHistory" class="space-y-1 min-h-8">
+    <p class="text-xs text-gray-500">まだラウンドが始まっていません</p>
+  </div>
+</div>
+
+<!-- Controls -->
+<div class="flex gap-3">
+  <button id="startBtn" onclick="startRound()" class="px-6 py-3 bg-orange-500 hover:bg-orange-400 rounded-xl font-bold text-lg focus:outline-none focus:ring-2 focus:ring-orange-400" aria-label="ラウンドを開始">ラウンド開始</button>
+  <button onclick="resetGame()" class="px-5 py-3 bg-gray-700 hover:bg-gray-600 rounded-xl font-semibold focus:outline-none focus:ring-2 focus:ring-gray-400" aria-label="リセット">リセット</button>
+</div>
+
+<script>
+const TOTAL_ROUNDS = 5;
+let scores = [0, 0];
+let roundHistory = [];
+let roundNum = 0;
+let phase = 'idle'; // idle | waiting | ready | done
+let signalTimer = null;
+let signalTime = 0;
+let p1Pressed = false;
+let p2Pressed = false;
+
+const signal = document.getElementById('signalBox');
+const signalText = document.getElementById('signalText');
+
+function setSignal(state) {
+  if (state === 'wait') {
+    signal.style.background = '#1f2937';
+    signalText.textContent = '待機中...';
+    signalText.style.color = '#4b5563';
+  } else if (state === 'ready') {
+    signal.style.background = '#16a34a';
+    signalText.textContent = '🟢 NOW!';
+    signalText.style.color = '#fff';
+  } else if (state === 'foul') {
+    signal.style.background = '#dc2626';
+    signalText.textContent = '⚠ フライング!';
+    signalText.style.color = '#fff';
+  } else if (state === 'idle') {
+    signal.style.background = '#1f2937';
+    signalText.textContent = '待機中';
+    signalText.style.color = '#4b5563';
+  }
+}
+
+function startRound() {
+  if (phase !== 'idle') return;
+  if (roundNum >= TOTAL_ROUNDS) return;
+  phase = 'waiting';
+  p1Pressed = false;
+  p2Pressed = false;
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('startBtn').classList.add('opacity-50');
+  document.getElementById('p1Status').textContent = '待機中';
+  document.getElementById('p2Status').textContent = '待機中';
+  setSignal('wait');
+
+  const delay = 1000 + Math.random() * 4000;
+  signalTimer = setTimeout(() => {
+    if (phase !== 'waiting') return;
+    phase = 'ready';
+    signalTime = performance.now();
+    setSignal('ready');
+  }, delay);
+}
+
+function handleKeyPress(player) {
+  if (phase === 'waiting') {
+    // Foul
+    clearTimeout(signalTimer);
+    const other = player === 1 ? 2 : 1;
+    const fouler = player;
+    phase = 'done';
+    setSignal('foul');
+    scores[other - 1]++;
+    recordRound(`P${fouler} フライング → P${other} 勝利`, null, fouler);
+    finishRound();
+    return;
+  }
+  if (phase !== 'ready') return;
+
+  const rt = performance.now() - signalTime;
+  if (player === 1 && !p1Pressed) {
+    p1Pressed = true;
+    document.getElementById('p1Status').textContent = `${Math.round(rt)} ms`;
+    if (!p2Pressed) {
+      // P1 wins
+      phase = 'done';
+      scores[0]++;
+      recordRound(`P1 勝利 (${Math.round(rt)}ms)`, 1, null);
+      finishRound();
+    }
+  } else if (player === 2 && !p2Pressed) {
+    p2Pressed = true;
+    document.getElementById('p2Status').textContent = `${Math.round(rt)} ms`;
+    if (!p1Pressed) {
+      // P2 wins
+      phase = 'done';
+      scores[1]++;
+      recordRound(`P2 勝利 (${Math.round(rt)}ms)`, 2, null);
+      finishRound();
+    }
+  }
+}
+
+function recordRound(msg, winner, fouler) {
+  roundNum++;
+  roundHistory.push({ round: roundNum, msg, winner, fouler });
+  document.getElementById('roundLabel').textContent = `ラウンド ${roundNum}/${TOTAL_ROUNDS}`;
+  const histEl = document.getElementById('roundHistory');
+  histEl.innerHTML = roundHistory.map(h => {
+    const color = h.fouler ? 'text-red-400' : h.winner === 1 ? 'text-blue-300' : 'text-red-300';
+    return `<div class="text-xs ${color}">R${h.round}: ${h.msg}</div>`;
+  }).join('');
+  updateScores();
+}
+
+function finishRound() {
+  updateScores();
+  setTimeout(() => {
+    if (roundNum >= TOTAL_ROUNDS) {
+      showFinalResult();
+    } else {
+      phase = 'idle';
+      setSignal('idle');
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('startBtn').classList.remove('opacity-50');
+    }
+  }, 1500);
+}
+
+function updateScores() {
+  document.getElementById('p1Score').textContent = scores[0];
+  document.getElementById('p2Score').textContent = scores[1];
+}
+
+function showFinalResult() {
+  phase = 'done';
+  let msg;
+  if (scores[0] > scores[1]) msg = `🏆 Player 1 の勝利！ (${scores[0]}-${scores[1]})`;
+  else if (scores[1] > scores[0]) msg = `🏆 Player 2 の勝利！ (${scores[1]}-${scores[0]})`;
+  else msg = `🤝 引き分け！ (${scores[0]}-${scores[1]})`;
+
+  signal.style.background = '#7c3aed';
+  signalText.textContent = msg;
+  signalText.style.color = '#fff';
+  signalText.style.fontSize = '1.2rem';
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('startBtn').classList.add('opacity-50');
+}
+
+function resetGame() {
+  clearTimeout(signalTimer);
+  scores = [0, 0];
+  roundHistory = [];
+  roundNum = 0;
+  phase = 'idle';
+  p1Pressed = false;
+  p2Pressed = false;
+  setSignal('idle');
+  updateScores();
+  document.getElementById('p1Status').textContent = '-';
+  document.getElementById('p2Status').textContent = '-';
+  document.getElementById('roundHistory').innerHTML = '<p class="text-xs text-gray-500">まだラウンドが始まっていません</p>';
+  document.getElementById('roundLabel').textContent = 'ラウンド 0/5';
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('startBtn').classList.remove('opacity-50');
+  signalText.style.fontSize = '';
+}
+
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.key === 'q' || e.key === 'Q') handleKeyPress(1);
+  if (e.key === 'p' || e.key === 'P') handleKeyPress(2);
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); startRound(); }
+});
+</script>
+</body>
+</html>
